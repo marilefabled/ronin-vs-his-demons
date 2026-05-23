@@ -1272,9 +1272,7 @@ class FlamekutGame extends FlameGame {
       lines: [pickOutcome(kTooSlowOutcomes, currentLevel * 2 + combo)],
     );
     await Future<void>.delayed(const Duration(milliseconds: 200));
-    paused = true;
-    await Future<void>.delayed(const Duration(milliseconds: 220));
-    paused = false;
+    await _hitstop(220);
     await Future<void>.delayed(const Duration(milliseconds: 1600));
     if (activeRun != null) {
       await _failRun();
