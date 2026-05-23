@@ -1052,12 +1052,14 @@ class FlamekutGame extends FlameGame {
     }
 
     await Future<void>.delayed(const Duration(milliseconds: 2200));
-    final starGlyph = '★' * stars + '☆' * (3 - stars);
     final outcomeLine = pickOutcome(
       kVictoryOutcomes,
       currentLevel * 7 + stars,
     );
-    _outcome.text = '$starGlyph    ${elapsed.toStringAsFixed(2)}s\n$outcomeLine';
+    await _showOutcome(stars: stars, lines: [
+      '${elapsed.toStringAsFixed(2)}s',
+      outcomeLine,
+    ]);
 
     await Future<void>.delayed(const Duration(milliseconds: 2400));
 
