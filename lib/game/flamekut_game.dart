@@ -1228,8 +1228,9 @@ class FlamekutGame extends FlameGame {
       label: 'struck down',
     ));
     samurai.flinch(projectile.velocity);
-    _outcome.text =
-        pickOutcome(kStruckOutcomes, currentLevel * 3 + combo);
+    await _showOutcome(
+      lines: [pickOutcome(kStruckOutcomes, currentLevel * 3 + combo)],
+    );
     paused = true;
     await Future<void>.delayed(const Duration(milliseconds: 220));
     paused = false;
