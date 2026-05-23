@@ -944,8 +944,13 @@ class FlamekutGame extends FlameGame {
 
   Future<void> _hitstop(int ms) async {
     paused = true;
-    await Future<void>.delayed(Duration(milliseconds: ms));
-    paused = false;
+    try {
+      await Future<void>.delayed(Duration(milliseconds: ms));
+    } finally {
+      // Always unpause even if the delay was interrupted — prevents a
+      // permanent freeze if the scheduler hiccups mid-delay.
+      paused = false;
+    }
   }
 
   SwordStyle _styleFromName(String name) => switch (name) {
