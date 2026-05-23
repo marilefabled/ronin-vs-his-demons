@@ -51,6 +51,14 @@ class _Backdrop extends PositionComponent
       point.x >= 0 && point.y >= 0 && point.x <= size.x && point.y <= size.y;
 
   @override
+  void onTapDown(TapDownEvent event) {
+    super.onTapDown(event);
+    // Tap on the dim margin outside any kit card closes the picker.
+    // (Card tiles intercept their own taps via their TapCallbacks.)
+    game.closeKitSelect();
+  }
+
+  @override
   void render(Canvas canvas) {
     canvas.drawRect(
       const Rect.fromLTWH(0, 0, FlamekutGame.worldW, FlamekutGame.worldH),
