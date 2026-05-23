@@ -399,7 +399,7 @@ class FlamekutGame extends FlameGame {
     combo = 0;
     demonsAlive = 0;
     phase = GamePhase.plan;
-    _outcome.text = '';
+    _clearOutcome();
     numberHud.reset();
 
     // Reset the camera back to whole-world view (the previous level's
