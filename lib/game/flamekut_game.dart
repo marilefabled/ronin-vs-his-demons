@@ -1192,8 +1192,9 @@ class FlamekutGame extends FlameGame {
       position: h.position.clone(),
       label: 'avoid this',
     ));
-    _outcome.text =
-        pickOutcome(kConsumedOutcomes, currentLevel * 4 + combo);
+    await _showOutcome(
+      lines: [pickOutcome(kConsumedOutcomes, currentLevel * 4 + combo)],
+    );
     paused = true;
     await Future<void>.delayed(const Duration(milliseconds: 220));
     paused = false;
