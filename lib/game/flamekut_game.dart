@@ -115,6 +115,7 @@ class FlamekutGame extends FlameGame {
   PauseScreen? _pauseScreen;
   PauseButton? _pauseBtn;
   HowToPlay? _howToPlay;
+  LevelOutcome? _levelOutcome;
   bool _wasPaused = false;
   double _runStartT = 0;
 
