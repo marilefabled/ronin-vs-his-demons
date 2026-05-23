@@ -943,13 +943,19 @@ class FlamekutGame extends FlameGame {
   }
 
   Future<void> _hitstop(int ms) async {
+    // Skip if already paused for another reason (pause menu was opened
+    // mid-strike), so we don't leak our unpause into a real pause state.
+    if (paused) {
+      await Future<void>.delayed(Duration(milliseconds: ms));
+      return;
+    }
     paused = true;
     try {
       await Future<void>.delayed(Duration(milliseconds: ms));
     } finally {
-      // Always unpause even if the delay was interrupted — prevents a
-      // permanent freeze if the scheduler hiccups mid-delay.
-      paused = false;
+      // Only unpause if the pause screen isn't up — preserves the user's
+      // intentional pause if it opened mid-delay.
+      if (_pauseScreen == null) paused = false;
     }
   }
 
