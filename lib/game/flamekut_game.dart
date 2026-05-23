@@ -1267,8 +1267,9 @@ class FlamekutGame extends FlameGame {
       label: 'need $need · had $combo',
       duration: 2.4,
     ));
-    _outcome.text =
-        pickOutcome(kTooSlowOutcomes, currentLevel * 2 + combo);
+    await _showOutcome(
+      lines: [pickOutcome(kTooSlowOutcomes, currentLevel * 2 + combo)],
+    );
     await Future<void>.delayed(const Duration(milliseconds: 200));
     paused = true;
     await Future<void>.delayed(const Duration(milliseconds: 220));
