@@ -1200,9 +1200,7 @@ class FlamekutGame extends FlameGame {
     await _showOutcome(
       lines: [pickOutcome(kConsumedOutcomes, currentLevel * 4 + combo)],
     );
-    paused = true;
-    await Future<void>.delayed(const Duration(milliseconds: 220));
-    paused = false;
+    await _hitstop(220);
     await Future<void>.delayed(const Duration(milliseconds: 1700));
     if (activeRun != null) {
       await _failRun();
@@ -1237,9 +1235,7 @@ class FlamekutGame extends FlameGame {
     await _showOutcome(
       lines: [pickOutcome(kStruckOutcomes, currentLevel * 3 + combo)],
     );
-    paused = true;
-    await Future<void>.delayed(const Duration(milliseconds: 220));
-    paused = false;
+    await _hitstop(220);
     await Future<void>.delayed(const Duration(milliseconds: 1700));
     if (activeRun != null) {
       await _failRun();
