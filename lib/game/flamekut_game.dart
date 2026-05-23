@@ -1151,7 +1151,9 @@ class FlamekutGame extends FlameGame {
   Future<void> _defeat() async {
     phase = GamePhase.defeat;
     voice.play(VoiceLine.dying);
-    _outcome.text = pickOutcome(kDefeatOutcomes, currentLevel * 5 + combo);
+    await _showOutcome(
+      lines: [pickOutcome(kDefeatOutcomes, currentLevel * 5 + combo)],
+    );
     await Future<void>.delayed(const Duration(seconds: 2));
     if (activeRun != null) {
       await _failRun();
