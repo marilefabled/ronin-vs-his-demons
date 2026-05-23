@@ -42,4 +42,4 @@ Rescued from a 2022 Construct 3 prototype called *DragonKut*. The voice lines ar
 
 ---
 
-Built solo by Omar with Claude.
+Built by adarkfable.
