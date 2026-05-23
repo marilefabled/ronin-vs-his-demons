@@ -712,6 +712,19 @@ class FlamekutGame extends FlameGame {
 
   double _now() => DateTime.now().millisecondsSinceEpoch / 1000.0;
 
+  /// Replace the current outcome card (if any) with a new one.
+  Future<void> _showOutcome({int? stars, required List<String> lines}) async {
+    _levelOutcome?.removeFromParent();
+    _levelOutcome = LevelOutcome(stars: stars, lines: lines);
+    await camera.viewport.add(_levelOutcome!);
+  }
+
+  void _clearOutcome() {
+    _levelOutcome?.removeFromParent();
+    _levelOutcome = null;
+    _outcome.text = '';
+  }
+
   /// Stops any in-flight camera tween and snaps + tweens back to the
   /// whole-world view. Safe to call between levels.
   void _resetCamera() {
