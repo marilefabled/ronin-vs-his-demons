@@ -1038,8 +1038,9 @@ class FlamekutGame extends FlameGame {
 
     // Run mode: short outcome, then advance.
     if (runActive != null) {
-      _outcome.text =
-          '${runActive.levelsCompleted} · ${runActive.elapsedSec.toStringAsFixed(2)}s';
+      await _showOutcome(lines: [
+        '${runActive.levelsCompleted} · ${runActive.elapsedSec.toStringAsFixed(2)}s',
+      ]);
       await Future<void>.delayed(const Duration(milliseconds: 1100));
       final next = runActive.nextLevelJson(runActive.levelsCompleted);
       if (next == null) {
