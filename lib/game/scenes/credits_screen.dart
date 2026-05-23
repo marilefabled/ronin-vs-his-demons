@@ -147,7 +147,7 @@ class _Panel extends Component {
     y = _body(canvas, 'yoitrax · the loyalist · lament', y) + sectionGap;
 
     y = _sectionHeader(canvas, 'design + code', y) + 14;
-    y = _body(canvas, 'Omar · with Claude', y);
+    y = _body(canvas, 'adarkfable', y);
   }
 
   void _paint(Canvas canvas, String text, TextStyle style, {required double y}) {
