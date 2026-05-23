@@ -310,7 +310,7 @@ class FlamekutGame extends FlameGame {
     combo = 0;
     demonsAlive = 0;
     phase = GamePhase.plan;
-    _outcome.text = '';
+    _clearOutcome();
     _hint.text = '';
     _subHud.text = '';
     numberHud.reset();
@@ -464,7 +464,7 @@ class FlamekutGame extends FlameGame {
     combo = 0;
     demonsAlive = 0;
     phase = GamePhase.plan;
-    _outcome.text = '';
+    _clearOutcome();
     _hint.text = '';
     _subHud.text = '';
     numberHud.reset();
