@@ -36,6 +36,7 @@ import 'runs/run_records.dart';
 import 'scenes/credits_screen.dart';
 import 'scenes/how_to_play.dart';
 import 'scenes/kit_select.dart';
+import 'scenes/level_outcome.dart';
 import 'scenes/level_select.dart';
 import 'scenes/pause_screen.dart';
 import 'scenes/run_results.dart';
