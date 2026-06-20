@@ -701,13 +701,32 @@ class FlamekutGame extends FlameGame {
     if (phase != GamePhase.plan) return;
     if (pathPoints.length < 2) return;
     if (scene != AppScene.gameplay) return;
-    phase = GamePhase.running;
+    phase = GamePhase.corridor;
     _hint.removeFromParent();
     voice.play(VoiceLine.go);
-    samurai.beginRunning(pathPoints, onArrived: _onArrived);
-    runTone.setRunning(true);
     _runStartT = _now();
     _updateHud();
+    overlays.add('corridor');
+  }
+
+  /// Called by CorridorView when the 3D run finishes.
+  /// [killedCount] is how many demons the player slew in the corridor.
+  void onCorridorComplete(int killedCount) {
+    overlays.remove('corridor');
+    phase = GamePhase.running;
+    // Apply kills from the 3D phase: remove that many demons from the world.
+    var remaining = killedCount;
+    for (final d in demons.toList()) {
+      if (remaining <= 0) break;
+      if (!d.dead) {
+        d.die(0);
+        demonsAlive--;
+        combo++;
+        remaining--;
+      }
+    }
+    // Transition immediately to outcome — the samurai "arrived" off-screen.
+    _onArrived();
   }
 
   double _now() => DateTime.now().millisecondsSinceEpoch / 1000.0;
