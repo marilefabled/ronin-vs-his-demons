@@ -45,6 +45,8 @@ class FlamekutApp extends StatelessWidget {
             path: game.pathPoints,
             demons: game.demons,
             onComplete: game.onCorridorComplete,
+            voice: game.voice,
+            sfx: game.sfx,
           ),
         },
       ),
