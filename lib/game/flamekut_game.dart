@@ -49,7 +49,7 @@ import 'shaders.dart';
 import 'stats.dart';
 import 'story.dart';
 
-enum GamePhase { plan, running, victory, defeat }
+enum GamePhase { plan, corridor, running, victory, defeat }
 
 enum AppScene { title, menu, gameplay, settings }
 
