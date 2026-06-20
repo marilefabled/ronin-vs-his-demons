@@ -1,16 +1,16 @@
 import 'dart:math' as math;
 
 import 'package:flame/components.dart' show Vector2;
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter_gl/flutter_gl.dart';
-import 'package:three_dart/three_dart.dart' as THREE;
+import 'package:flutter/scheduler.dart';
 
 import '../audio/sfx.dart';
 import '../audio/voice.dart';
 import '../components/demon.dart';
 
-// ── Public widget ─────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+// Public widget
+// ══════════════════════════════════════════════════════════════════════════════
 
 class CorridorView extends StatefulWidget {
   const CorridorView({
@@ -32,47 +32,45 @@ class CorridorView extends StatefulWidget {
   State<CorridorView> createState() => _CorridorViewState();
 }
 
-// ── State ─────────────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+// State
+// ══════════════════════════════════════════════════════════════════════════════
 
 class _CorridorViewState extends State<CorridorView>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
 
-  // ── flutter_gl ────────────────────────────────────────────────────────────
-  late FlutterGlPlugin _gl;
-  THREE.WebGLRenderer? _renderer;
-  THREE.Scene? _scene;
-  THREE.PerspectiveCamera? _camera;
-  THREE.WebGLRenderTarget? _renderTarget;
-  dynamic _sourceTexture;
+  // ── scene ──────────────────────────────────────────────────────────────────
+  late _Curve3 _curve;
+  late List<_DemonData> _demons;
+  late _Camera _camera;
 
-  // ── corridor ──────────────────────────────────────────────────────────────
-  late THREE.CatmullRomCurve3 _curve;
-  late List<_DemonMesh> _demonMeshes;
-  int _killedCount = 0;
-  bool _done = false;
-  bool _disposed = false;
-  bool _wipingOut = false;
-  bool _firstRender = false;
-
-  // camera travels t: 0 → 1 along the curve
-  double _t = 0;
-  static const double _speed = 0.13;
-  int _lastMs = 0;
-
-  // ── ink-wipe animation (single controller: 1 = covered, 0 = revealed) ────
+  // ── animation ──────────────────────────────────────────────────────────────
   late final AnimationController _wipeCtrl;
+  Ticker? _ticker;
+  Duration _lastTick = Duration.zero;
 
-  // ── VFX ───────────────────────────────────────────────────────────────────
+  // ── camera state ───────────────────────────────────────────────────────────
+  double _t = 0;
+  static const _speed = 0.09; // curve-t per second
+  static const _tubeR = 130.0;
+  static const _eyeH = 55.0;
+  static const _fovV = 70.0 * math.pi / 180;
+
+  // ── frame state ────────────────────────────────────────────────────────────
+  List<_VisibleDemon> _visible = [];
+  bool _sceneReady = false;
+  bool _done = false;
+  bool _wipingOut = false;
+
+  // ── VFX ────────────────────────────────────────────────────────────────────
   final List<_SlashEffect> _slashEffects = [];
   double _flashOpacity = 0;
+  int _killedCount = 0;
 
-  // ── GL surface ────────────────────────────────────────────────────────────
-  late double _width;
-  late double _height;
-  late double _dpr;
-  bool _glReady = false;
+  // ── screen ─────────────────────────────────────────────────────────────────
+  Size _screen = Size.zero;
 
-  // ── Lifecycle ─────────────────────────────────────────────────────────────
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
 
   @override
   void initState() {
@@ -80,280 +78,97 @@ class _CorridorViewState extends State<CorridorView>
     _wipeCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 550),
-      value: 1.0, // start fully ink-covered
-    )..addListener(() {
-        if (mounted) setState(() {});
-      });
+      value: 1.0,
+    )..addListener(() { if (mounted) setState(() {}); });
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_glReady && !_disposed) {
-      final mq = MediaQuery.of(context);
-      _width = mq.size.width;
-      _height = mq.size.height;
-      _dpr = mq.devicePixelRatio;
-      _initGl();
-    }
-  }
-
-  Future<void> _initGl() async {
-    try {
-      _gl = FlutterGlPlugin();
-      await _gl.initialize(options: {
-        'antialias': true,
-        'alpha': false,
-        'width': _width.toInt(),
-        'height': _height.toInt(),
-        'dpr': _dpr,
-      });
-      if (!mounted) return;
-      setState(() {});
-
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      if (!mounted || _disposed) return;
-
-      await _gl.prepareContext();
+    if (_screen == Size.zero) {
+      _screen = MediaQuery.of(context).size;
       _buildScene();
-      setState(() => _glReady = true);
-      _animate();
-    } catch (e) {
-      // GL unavailable (sandbox, driver, entitlement issue) — skip 3D
-      if (mounted && !_disposed && !_done) _finish();
     }
   }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    _wipeCtrl.dispose();
-    _renderer?.dispose();
-    _gl.dispose();
-    super.dispose();
-  }
-
-  // ── Scene construction ────────────────────────────────────────────────────
 
   void _buildScene() {
-    _scene = THREE.Scene();
-    _scene!.background = THREE.Color(0x1a1612);
-    _scene!.fog = THREE.FogExp2(0x1a1612, 0.0009);
-
-    _camera = THREE.PerspectiveCamera(70, _width / _height, 0.5, 8000);
-
-    _buildLights();
-    _buildCorridor();
-    _buildDemons();
-
-    _renderer = THREE.WebGLRenderer({
-      'gl': _gl.gl,
-      'antialias': true,
-      'canvas': _gl.element,
-    });
-    _renderer!.setPixelRatio(_dpr);
-    _renderer!.setSize(_width, _height, false);
-    _renderer!.shadowMap.enabled = false;
-    _renderer!.autoClear = false;
-
-    if (!kIsWeb) {
-      final pars = THREE.WebGLRenderTargetOptions({
-        'minFilter': THREE.LinearFilter,
-        'magFilter': THREE.LinearFilter,
-        'format': THREE.RGBAFormat,
-        'samples': 4,
-      });
-      _renderTarget = THREE.WebGLRenderTarget(
-        (_width * _dpr).toInt(),
-        (_height * _dpr).toInt(),
-        pars,
-      );
-      _renderer!.setRenderTarget(_renderTarget);
-      _sourceTexture = _renderer!.getRenderTargetGLTexture(_renderTarget!);
+    var pts = widget.path.map((p) => _V3(p.x - 540, 0, p.y - 960)).toList();
+    if (pts.isEmpty) {
+      pts = [_V3(0, 0, 400), _V3(0, 0, -400)];
+    } else if (pts.length < 2) {
+      pts = [...pts, _V3(pts.first.x, 0, pts.first.z - 400)];
     }
-  }
+    _curve = _Curve3(pts);
 
-  void _buildLights() {
-    _scene!.add(THREE.AmbientLight(0xffe8c0, 0.35));
-
-    final dir = THREE.DirectionalLight(0xfff4e0, 1.1);
-    dir.position.set(200, 800, 400);
-    _scene!.add(dir);
-
-    // Red demon-glow from behind the camera heading
-    final rim = THREE.PointLight(0xff2200, 2.0, 3500);
-    rim.position.set(0, 300, -800);
-    _scene!.add(rim);
-
-    // Subtle warm follow-light near the camera
-    final follow = THREE.PointLight(0xffeedd, 0.7, 1200);
-    follow.position.set(0, 200, 0);
-    _scene!.add(follow);
-  }
-
-  void _buildCorridor() {
-    // 2D portrait coords (origin top-left) → 3D XZ plane, centred at world origin
-    final pts = widget.path
-        .map((p) => THREE.Vector3(p.x - 540, 0, p.y - 960))
-        .toList();
-    _curve = THREE.CatmullRomCurve3(points: pts);
-
-    // Inner tube walls
-    final tubeGeo = THREE.TubeGeometry(_curve, 220, 130, 12, false);
-    final tubeMat = THREE.MeshStandardMaterial({
-      'color': 0x221810,
-      'roughness': 0.92,
-      'metalness': 0.04,
-      'side': THREE.BackSide,
-    });
-    _scene!.add(THREE.Mesh(tubeGeo, tubeMat));
-
-    // Ink-vein line running along the path centre
-    final edgeMat = THREE.LineBasicMaterial({'color': 0x3d2a1a});
-    final edgeGeo = THREE.BufferGeometry()
-        .setFromPoints(_curve.getPoints(220).cast<THREE.Vector3>());
-    _scene!.add(THREE.Line(edgeGeo, edgeMat));
-
-    // Floating lanterns along the tube at even intervals
-    _addLanterns();
-  }
-
-  void _addLanterns() {
-    const count = 8;
-    for (var i = 1; i < count; i++) {
-      final t = i / count;
-      final pos = _curve.getPointAt(t, null) as THREE.Vector3;
-
-      // Glowing sphere lantern
-      final geo = THREE.SphereGeometry(14, 8, 8);
-      final mat = THREE.MeshStandardMaterial({
-        'color': 0xffaa44,
-        'emissive': 0xff8800,
-        'emissiveIntensity': 1.2,
-      });
-      final lantern = THREE.Mesh(geo, mat);
-      lantern.position.set(pos.x + 90, pos.y + 80, pos.z);
-      _scene!.add(lantern);
-
-      final mirror = THREE.Mesh(geo, mat);
-      mirror.position.set(pos.x - 90, pos.y + 80, pos.z);
-      _scene!.add(mirror);
-
-      // Warm point light at each lantern pair
-      final light = THREE.PointLight(0xff9922, 0.6, 600);
-      light.position.set(pos.x, pos.y + 80, pos.z);
-      _scene!.add(light);
-    }
-  }
-
-  void _buildDemons() {
-    _demonMeshes = [];
     final rng = math.Random(42);
+    _demons = widget.demons.where((d) => !d.dead).map((d) {
+      final tp = _V3(d.position.x - 540, 0, d.position.y - 960);
+      final t = _curve.closestT(tp);
+      final xOff = rng.nextDouble() * 80 - 40;
+      return _DemonData(demon: d, t: t, xOffset: xOff);
+    }).toList();
 
-    for (final demon in widget.demons) {
-      if (demon.dead) continue;
+    _updateCamera();
+    _sceneReady = true;
 
-      final demonPt = THREE.Vector3(
-          demon.position.x - 540, 0, demon.position.y - 960);
-      final t = _closestT(demonPt);
-      final pos = _curve.getPointAt(t, null) as THREE.Vector3;
+    _ticker = createTicker(_onTick)..start();
 
-      // Scatter off the path centre so they're staggered left/right
-      final offset = rng.nextDouble() * 70 - 35;
-      pos.x += offset;
-      pos.y += 50; // waist height above tube floor
-
-      // Body mesh
-      final geo = THREE.SphereGeometry(42, 18, 18);
-      final mat = THREE.MeshStandardMaterial({
-        'color': 0x1a1612,
-        'emissive': 0x550000,
-        'roughness': 0.7,
-        'metalness': 0.1,
-      });
-      final mesh = THREE.Mesh(geo, mat);
-      mesh.position.copy(pos);
-      _scene!.add(mesh);
-
-      // Red aura glow
-      final glow = THREE.PointLight(0xff2200, 1.0, 500);
-      glow.position.copy(pos);
-      _scene!.add(glow);
-
-      _demonMeshes.add(_DemonMesh(
-        demon: demon,
-        mesh: mesh,
-        glow: glow,
-        curveT: t,
-        baseY: pos.y.toDouble(),
-      ));
-    }
-  }
-
-  // ── Render loop ───────────────────────────────────────────────────────────
-
-  void _animate() {
-    if (!mounted || _disposed || _done) return;
-
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final dt = _lastMs == 0 ? 0.016 : (nowMs - _lastMs) / 1000.0;
-    _lastMs = nowMs;
-
-    if (dt > 0 && dt < 0.2 && !_wipingOut) {
-      _t = (_t + dt * _speed).clamp(0.0, 1.0);
-      _updateCamera();
-      _animateDemons();
-    }
-
-    _updateVfx(dt);
-    _render();
-
-    // Reveal scene on first frame
-    if (!_firstRender) {
-      _firstRender = true;
-      // Slight delay to ensure first frame is on-screen before ink recedes
-      Future.delayed(const Duration(milliseconds: 60), () {
-        if (mounted && !_disposed) _wipeCtrl.reverse();
-      });
-    }
-
-    // Trigger wipe-out when camera reaches end
-    if (_t >= 1.0 && !_wipingOut) {
-      _wipingOut = true;
-      _wipeCtrl.forward().then((_) {
-        if (mounted && !_disposed) _finish();
-      });
-    }
-
-    // Always call setState so labels and VFX overlay repaint
-    if (mounted) setState(() {});
-
-    Future.delayed(const Duration(milliseconds: 16), _animate);
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (mounted) _wipeCtrl.reverse();
+    });
   }
 
   void _updateCamera() {
-    final pos = _curve.getPointAt(_t, null) as THREE.Vector3;
-    final lookT = (_t + 0.025).clamp(0.0, 1.0);
-    final ahead = _curve.getPointAt(lookT, null) as THREE.Vector3;
-
-    _camera!.position.set(pos.x, pos.y + 170, pos.z);
-    _camera!.lookAt(THREE.Vector3(ahead.x, ahead.y + 90, ahead.z));
-    _camera!.updateMatrixWorld();
+    final cp = _curve.at(_t);
+    final camPos = _V3(cp.x, cp.y + _eyeH, cp.z);
+    final fwd = _curve.tangent(_t);
+    _camera = _Camera(camPos, fwd);
   }
 
-  void _animateDemons() {
-    final now = DateTime.now().millisecondsSinceEpoch / 1000.0;
-    for (final dm in _demonMeshes) {
-      if (dm.dead) continue;
-      // Breathing bob
-      dm.mesh.position.y =
-          dm.baseY + math.sin(now * 1.8 + dm.curveT * 10) * 14;
-      // Pulse glow
-      dm.glow.intensity = 0.7 + math.sin(now * 2.8 + dm.curveT * 8) * 0.4;
+  void _onTick(Duration elapsed) {
+    if (_done) return;
+    final dt = (_lastTick == Duration.zero)
+        ? 0.016
+        : (elapsed - _lastTick).inMicroseconds / 1e6;
+    _lastTick = elapsed;
+
+    if (!_wipingOut) {
+      _t = (_t + dt * _speed).clamp(0.0, 1.0);
+      _updateCamera();
+      _refreshVisible();
+    }
+    _tickVfx(dt);
+
+    if (mounted) setState(() {});
+
+    if (_t >= 1.0 && !_wipingOut) {
+      _wipingOut = true;
+      _wipeCtrl.forward().then((_) {
+        if (mounted && !_done) _finish();
+      });
     }
   }
 
-  void _updateVfx(double dt) {
+  double get _fl => (_screen.height / 2) / math.tan(_fovV / 2);
+
+  void _refreshVisible() {
+    final fl = _fl;
+    _visible = [];
+    for (final d in _demons) {
+      if (d.dead) continue;
+      final cp = _curve.at(d.t);
+      final wp = _V3(cp.x + d.xOffset, cp.y + 42, cp.z);
+      final z = _camera.zOf(wp);
+      if (z < 20 || z > 3500) continue;
+      final sp = _camera.project(wp, fl, _screen);
+      if (sp == null) continue;
+      final r = (42 * fl / z).clamp(16.0, 220.0);
+      _visible.add(_VisibleDemon(data: d, screenPos: sp, screenRadius: r, depth: z));
+    }
+    _visible.sort((a, b) => b.depth.compareTo(a.depth));
+  }
+
+  void _tickVfx(double dt) {
     if (_flashOpacity > 0) {
       _flashOpacity = (_flashOpacity - dt * 4.5).clamp(0.0, 1.0);
     }
@@ -363,113 +178,67 @@ class _CorridorViewState extends State<CorridorView>
       for (final p in e.particles) {
         if (p.life <= 0) continue;
         p.life -= dt * 1.8;
-        p.pos += p.vel * dt;
-        p.vel = Offset(p.vel.dx * 0.88, p.vel.dy * 0.88); // drag
+        p.pos = p.pos + p.vel * dt;
+        p.vel = p.vel * 0.88;
       }
     }
   }
 
-  void _render() {
-    _renderer!.clear();
-    _renderer!.render(_scene!, _camera!);
-    _gl.gl.flush();
-    if (!kIsWeb) {
-      _gl.updateTexture(_sourceTexture);
-    }
+  @override
+  void dispose() {
+    _wipeCtrl.dispose();
+    _ticker?.dispose();
+    super.dispose();
   }
 
-  // ── Hit detection ─────────────────────────────────────────────────────────
+  // ── Hit detection ──────────────────────────────────────────────────────────
 
-  void _onTap(TapDownDetails details) {
-    if (!_glReady || _done || _wipingOut) return;
-    if (_wipeCtrl.isAnimating) return; // still wiping in
+  void _onTap(TapDownDetails d) {
+    if (!_sceneReady || _done || _wipingOut) return;
+    if (_wipeCtrl.isAnimating) return;
 
-    final ndcX = (details.localPosition.dx / _width) * 2 - 1;
-    final ndcY = -(details.localPosition.dy / _height) * 2 + 1;
-
-    final raycaster = THREE.Raycaster();
-    raycaster.setFromCamera(THREE.Vector2(ndcX, ndcY), _camera!);
-
-    final aliveMeshes = _demonMeshes
-        .where((d) => !d.dead)
-        .map<THREE.Object3D>((d) => d.mesh)
-        .toList();
-
-    if (aliveMeshes.isEmpty) {
-      _addSlashEffect(details.localPosition, hit: false);
-      return;
+    final tap = d.localPosition;
+    for (final v in _visible.reversed) {
+      if ((tap - v.screenPos).distance <= v.screenRadius * 1.25) {
+        if (v.data.demon.isNumbered && _killedCount < v.data.demon.requiredNumber) {
+          _addSlash(tap, hit: false, rejected: true);
+          widget.sfx.play(Sfx.hurt);
+          return;
+        }
+        _slayDemon(v, tap);
+        return;
+      }
     }
-
-    final hits = raycaster.intersectObjects(aliveMeshes, false);
-    if (hits.isEmpty) {
-      _addSlashEffect(details.localPosition, hit: false);
-      return;
-    }
-
-    final hitMesh = hits.first.object as THREE.Mesh;
-    final dm = _demonMeshes.firstWhere((d) => d.mesh == hitMesh);
-
-    // Number gate: need enough kills first
-    if (dm.demon.isNumbered && _killedCount < dm.demon.requiredNumber) {
-      _addSlashEffect(details.localPosition, hit: false, rejected: true);
-      widget.sfx.play(Sfx.hurt);
-      return;
-    }
-
-    _slayDemon(dm, details.localPosition);
+    _addSlash(tap, hit: false);
   }
 
-  void _slayDemon(_DemonMesh dm, Offset tapPos) {
-    dm.dead = true;
+  void _slayDemon(_VisibleDemon v, Offset tapPos) {
+    v.data.dead = true;
     _killedCount++;
-
-    _addSlashEffect(tapPos, hit: true);
+    _addSlash(tapPos, hit: true);
     _flashOpacity = 0.55;
-
     widget.sfx.play(Sfx.slash);
     widget.voice.playCombo(_killedCount);
-
-    // Flash mesh white then dissolve
-    (dm.mesh.material as THREE.MeshStandardMaterial).color.set(0xffffff);
-    Future.delayed(const Duration(milliseconds: 90), () {
-      if (!_disposed) {
-        _scene?.remove(dm.mesh);
-        _scene?.remove(dm.glow);
-      }
-    });
+    _refreshVisible();
+    if (mounted) setState(() {});
   }
 
-  void _addSlashEffect(Offset pos, {
-    required bool hit,
-    bool rejected = false,
-  }) {
+  void _addSlash(Offset pos, {required bool hit, bool rejected = false}) {
     final rng = math.Random();
     final angle = -math.pi / 4 + rng.nextDouble() * math.pi / 2;
-    final baseColor = rejected
+    final base = rejected
         ? const Color(0xFFE5392B)
-        : hit
-            ? const Color(0xFFEFE7D6)
-            : const Color(0x88EFE7D6);
-
-    final particles = List<_Particle>.generate(hit ? 14 : 6, (i) {
-      final a = i * math.pi * 2 / (hit ? 14 : 6) + rng.nextDouble() * 0.6;
-      final spd = hit
-          ? 90 + rng.nextDouble() * 160
-          : 40 + rng.nextDouble() * 60;
+        : hit ? const Color(0xFFEFE7D6) : const Color(0x88EFE7D6);
+    final n = hit ? 14 : 6;
+    final particles = List<_Particle>.generate(n, (i) {
+      final a = i * math.pi * 2 / n + rng.nextDouble() * 0.6;
+      final spd = hit ? 90 + rng.nextDouble() * 160 : 40 + rng.nextDouble() * 60;
       return _Particle(
         vel: Offset(math.cos(a) * spd, math.sin(a) * spd),
-        color: (i % 3 == 0 && hit)
-            ? const Color(0xFFE5392B)
-            : baseColor,
+        color: (i % 3 == 0 && hit) ? const Color(0xFFE5392B) : base,
       );
     });
-
-    _slashEffects.add(_SlashEffect(
-      screenPos: pos,
-      angle: angle,
-      color: baseColor,
-      particles: particles,
-    ));
+    _slashEffects.add(_SlashEffect(screenPos: pos, angle: angle, color: base, particles: particles));
   }
 
   void _finish() {
@@ -477,139 +246,350 @@ class _CorridorViewState extends State<CorridorView>
     widget.onComplete(_killedCount);
   }
 
-  // ── Utilities ─────────────────────────────────────────────────────────────
-
-  // Projects a 3D world position to 2D screen coordinates.
-  // Returns null if behind the camera.
-  Offset? _project3D(THREE.Vector3 worldPos) {
-    if (_camera == null) return null;
-    final v = THREE.Vector3(worldPos.x, worldPos.y, worldPos.z);
-    v.project(_camera!);
-    if (v.z >= 1) return null; // clipped
-    return Offset(
-      (v.x + 1) * _width / 2,
-      (1 - v.y) * _height / 2,
-    );
-  }
-
-  // Ternary search for the arc-length parameter closest to a world point.
-  double _closestT(THREE.Vector3 target) {
-    double lo = 0, hi = 1;
-    for (var i = 0; i < 24; i++) {
-      final m1 = lo + (hi - lo) / 3;
-      final m2 = hi - (hi - lo) / 3;
-      final d1 = (_curve.getPointAt(m1, null) as THREE.Vector3)
-          .distanceTo(target);
-      final d2 = (_curve.getPointAt(m2, null) as THREE.Vector3)
-          .distanceTo(target);
-      if (d1 < d2) hi = m2; else lo = m1;
-    }
-    return (lo + hi) / 2;
-  }
-
-  // ── Build ─────────────────────────────────────────────────────────────────
-
-  List<Widget> _buildDemonLabels() {
-    if (!_glReady || _camera == null) return [];
-    final out = <Widget>[];
-    for (final dm in _demonMeshes) {
-      if (dm.dead) continue;
-      final screen = _project3D(dm.mesh.position);
-      if (screen == null) continue;
-      final locked = dm.demon.isNumbered &&
-          _killedCount < dm.demon.requiredNumber;
-      out.add(Positioned(
-        left: screen.dx - 30,
-        top: screen.dy - 100,
-        child: _DemonLabel(
-          number: dm.demon.requiredNumber,
-          locked: locked,
-          killedSoFar: _killedCount,
-        ),
-      ));
-    }
-    return out;
-  }
+  // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    final labels = _buildDemonLabels();
+    if (!_sceneReady) return const ColoredBox(color: Color(0xFF1A1612));
 
-    Widget glSurface;
-    if (!_gl.isInitialized) {
-      glSurface = const SizedBox.expand();
-    } else if (kIsWeb) {
-      glSurface = HtmlElementView(viewType: _gl.textureId!.toString());
-    } else {
-      glSurface = Texture(textureId: _gl.textureId!);
-    }
-
-    return Stack(
-      children: [
-        // ── GL layer ──────────────────────────────────────────────────
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: _onTap,
-          child: glSurface,
-        ),
-
-        // ── VFX overlay (slash, flash, particles) ─────────────────────
-        IgnorePointer(
-          child: SizedBox(
-            width: _width,
-            height: _height,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: _onTap,
+      child: Stack(
+        children: [
+          SizedBox.expand(
             child: CustomPaint(
-              painter: _VfxPainter(
-                effects: List.unmodifiable(_slashEffects),
-                flashOpacity: _flashOpacity,
+              painter: _CorridorPainter(
+                camera: _camera,
+                curve: _curve,
+                t: _t,
+                fl: _fl,
+                screen: _screen,
+                visible: List.unmodifiable(_visible),
+                time: _lastTick.inMilliseconds / 1000.0,
               ),
             ),
           ),
-        ),
-
-        // ── Numbered demon labels ──────────────────────────────────────
-        ...labels,
-
-        // ── Loading indicator before GL ready ─────────────────────────
-        if (!_glReady)
-          const ColoredBox(
-            color: Color(0xFF1A1612),
-            child: Center(
-              child: SizedBox(
-                width: 32,
-                height: 32,
-                child: CircularProgressIndicator(
-                  color: Color(0xFFEFE7D6),
-                  strokeWidth: 2,
+          IgnorePointer(
+            child: SizedBox.expand(
+              child: CustomPaint(
+                painter: _VfxPainter(
+                  effects: List.unmodifiable(_slashEffects),
+                  flashOpacity: _flashOpacity,
                 ),
               ),
             ),
           ),
-
-        // ── Ink-wipe transition (top layer) ───────────────────────────
-        IgnorePointer(
-          child: SizedBox(
-            width: _width,
-            height: _height,
-            child: CustomPaint(
-              painter: _InkWipePainter(_wipeCtrl.value),
+          ..._buildLabels(),
+          IgnorePointer(
+            child: SizedBox.expand(
+              child: CustomPaint(painter: _InkWipePainter(_wipeCtrl.value)),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
+  }
+
+  List<Widget> _buildLabels() => _visible.map((v) {
+    final locked = v.data.demon.isNumbered && _killedCount < v.data.demon.requiredNumber;
+    return Positioned(
+      left: v.screenPos.dx - 30,
+      top: v.screenPos.dy - v.screenRadius - 48,
+      child: _DemonLabel(
+        number: v.data.demon.requiredNumber,
+        locked: locked,
+        killedSoFar: _killedCount,
+      ),
+    );
+  }).toList();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// Software 3D renderer
+// ══════════════════════════════════════════════════════════════════════════════
+
+class _CorridorPainter extends CustomPainter {
+  const _CorridorPainter({
+    required this.camera,
+    required this.curve,
+    required this.t,
+    required this.fl,
+    required this.screen,
+    required this.visible,
+    required this.time,
+  });
+
+  final _Camera camera;
+  final _Curve3 curve;
+  final double t, fl, time;
+  final Size screen;
+  final List<_VisibleDemon> visible;
+
+  static const _tubeR = 130.0;
+  static const _sides = 8;
+  static const _slices = 26;
+  static const _up = _V3(0, 1, 0);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF1A1612));
+
+    final tEnd = (t + 0.5).clamp(0.0, 1.0);
+    final rings = <_Ring>[];
+
+    for (int i = _slices; i >= 0; i--) {
+      final frac = math.pow(i / _slices, 0.72).toDouble();
+      final rt = t + frac * (tEnd - t);
+      if (rt < 0 || rt > 1) continue;
+      final center = curve.at(rt);
+      final tang = curve.tangent(rt);
+      final z = camera.zOf(center);
+      if (z < 8) continue;
+      rings.add(_Ring(center: center, tangent: tang, z: z));
+    }
+
+    for (int i = 0; i < rings.length - 1; i++) {
+      _drawSegment(canvas, size, rings[i], rings[i + 1]);
+    }
+    for (final r in rings) {
+      _drawEdge(canvas, size, r);
+    }
+    _drawLanterns(canvas, size);
+    for (final v in visible) {
+      _drawDemon(canvas, v);
+    }
+  }
+
+  List<Offset> _pts(_Ring r, Size size) {
+    final right = r.tangent.cross(_up).normalized;
+    final up2 = right.cross(r.tangent).normalized;
+    return List.generate(_sides, (i) {
+      final a = i * 2 * math.pi / _sides;
+      final pt = r.center
+          + right.scaled(_tubeR * math.cos(a))
+          + up2.scaled(_tubeR * math.sin(a));
+      return camera.project(pt, fl, size) ?? const Offset(-99999, -99999);
+    });
+  }
+
+  void _drawSegment(Canvas canvas, Size size, _Ring far, _Ring near) {
+    final fp = _pts(far, size);
+    final np = _pts(near, size);
+    final fade = 1.0 - (far.z / 3000.0).clamp(0.0, 1.0);
+
+    for (int s = 0; s < _sides; s++) {
+      final ns = (s + 1) % _sides;
+      final p0 = fp[s], p1 = fp[ns], p2 = np[ns], p3 = np[s];
+      if (_bad(p0) || _bad(p1) || _bad(p2) || _bad(p3)) continue;
+
+      final sy = math.sin((s + 0.5) * 2 * math.pi / _sides);
+      final mix = sy * 0.5 + 0.5; // 0=bottom, 1=top
+
+      final rc = _mix(0x12, 0x22, mix);
+      final gc = _mix(0x09, 0x16, mix);
+      final bc = _mix(0x05, 0x10, mix);
+      final ac = (fade * 218 + 37).round().clamp(0, 255);
+
+      canvas.drawPath(
+        Path()
+          ..moveTo(p0.dx, p0.dy)
+          ..lineTo(p1.dx, p1.dy)
+          ..lineTo(p2.dx, p2.dy)
+          ..lineTo(p3.dx, p3.dy)
+          ..close(),
+        Paint()
+          ..color = Color.fromARGB(ac, rc, gc, bc)
+          ..style = PaintingStyle.fill,
+      );
+    }
+  }
+
+  void _drawEdge(Canvas canvas, Size size, _Ring r) {
+    final fade = 1.0 - (r.z / 2000.0).clamp(0.0, 1.0);
+    final ac = (fade * 65).round().clamp(0, 255);
+    if (ac == 0) return;
+    final pts = _pts(r, size);
+    final path = Path();
+    bool first = true;
+    for (final p in pts) {
+      if (_bad(p)) { first = true; continue; }
+      if (first) { path.moveTo(p.dx, p.dy); first = false; }
+      else path.lineTo(p.dx, p.dy);
+    }
+    path.close();
+    canvas.drawPath(path,
+        Paint()
+          ..color = Color.fromARGB(ac, 0x44, 0x2C, 0x18)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1);
+  }
+
+  void _drawLanterns(Canvas canvas, Size size) {
+    const count = 7;
+    for (int i = 1; i <= count; i++) {
+      final lt = i / (count + 1);
+      if (lt < t - 0.05) continue;
+      final center = curve.at(lt);
+      final tang = curve.tangent(lt);
+      final right = tang.cross(_up).normalized;
+      final up2 = right.cross(tang).normalized;
+
+      for (final side in [-1.0, 1.0]) {
+        final wp = center
+            + right.scaled(side * _tubeR * 0.76)
+            + up2.scaled(_tubeR * 0.60);
+        final z = camera.zOf(wp);
+        if (z < 1) continue;
+        final sp = camera.project(wp, fl, size);
+        if (sp == null) continue;
+
+        final pulse = 0.7 + math.sin(time * 2.8 + lt * 22) * 0.3;
+        final r = (14.0 * fl / z * pulse).clamp(2.0, 28.0);
+
+        canvas.drawCircle(sp, r * 2.4,
+            Paint()
+              ..color = Color.fromARGB((50 * pulse).round().clamp(0, 255), 0xFF, 0x88, 0x22)
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 1.8));
+        canvas.drawCircle(sp, r, Paint()..color = const Color(0xFFFBAA44));
+      }
+    }
+  }
+
+  void _drawDemon(Canvas canvas, _VisibleDemon v) {
+    final sp = v.screenPos;
+    final r = v.screenRadius;
+    final pulse = 0.85 + math.sin(time * 1.8 + v.data.t * 10) * 0.15;
+
+    canvas.drawCircle(sp, r * 1.9 * pulse,
+        Paint()
+          ..color = const Color(0x44E5392B)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14));
+    canvas.drawCircle(sp, r, Paint()..color = const Color(0xFF1A1612));
+    canvas.drawCircle(sp, r,
+        Paint()
+          ..color = const Color(0xCCE5392B)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (3.5 * fl / v.depth).clamp(1.0, 5.5));
+
+    final eyeY = sp.dy - r * 0.15;
+    final eyeR = r * 0.15;
+    final eyeOff = r * 0.30;
+    for (final sx in [-1.0, 1.0]) {
+      canvas.drawCircle(Offset(sp.dx + sx * eyeOff, eyeY), eyeR,
+          Paint()..color = const Color(0xFFFF2200));
+      canvas.drawCircle(Offset(sp.dx + sx * eyeOff, eyeY), eyeR * 0.45,
+          Paint()..color = const Color(0xFFFFCC00));
+    }
+  }
+
+  bool _bad(Offset o) => o.dx == -99999 || !o.dx.isFinite || !o.dy.isFinite;
+  int _mix(int a, int b, double t) => (a + (b - a) * t).round().clamp(0, 255);
+
+  @override
+  bool shouldRepaint(_CorridorPainter o) => true;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// Pure-Dart 3D math
+// ══════════════════════════════════════════════════════════════════════════════
+
+class _V3 {
+  const _V3(this.x, this.y, this.z);
+  final double x, y, z;
+
+  _V3 operator +(_V3 o) => _V3(x + o.x, y + o.y, z + o.z);
+  _V3 operator -(_V3 o) => _V3(x - o.x, y - o.y, z - o.z);
+  _V3 scaled(double s) => _V3(x * s, y * s, z * s);
+
+  double dot(_V3 o) => x * o.x + y * o.y + z * o.z;
+  _V3 cross(_V3 o) =>
+      _V3(y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x);
+  double get length => math.sqrt(x * x + y * y + z * z);
+  _V3 get normalized {
+    final l = length;
+    return l < 1e-8 ? this : scaled(1 / l);
+  }
+  double distanceTo(_V3 o) => (this - o).length;
+}
+
+class _Curve3 {
+  _Curve3(this._pts);
+  final List<_V3> _pts;
+
+  _V3 at(double t) {
+    final n = _pts.length - 1;
+    final p = (t * n).clamp(0.0, n.toDouble());
+    final i = p.floor().clamp(0, n - 1);
+    final f = p - i;
+    final p0 = _pts[(i - 1).clamp(0, n)];
+    final p1 = _pts[i];
+    final p2 = _pts[(i + 1).clamp(0, n)];
+    final p3 = _pts[(i + 2).clamp(0, n)];
+    return _cr(p0, p1, p2, p3, f);
+  }
+
+  _V3 _cr(_V3 p0, _V3 p1, _V3 p2, _V3 p3, double t) {
+    final t2 = t * t, t3 = t2 * t;
+    double cm(double a, double b, double c, double d) =>
+        0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 +
+            (-a + 3 * b - 3 * c + d) * t3);
+    return _V3(
+      cm(p0.x, p1.x, p2.x, p3.x),
+      cm(p0.y, p1.y, p2.y, p3.y),
+      cm(p0.z, p1.z, p2.z, p3.z),
+    );
+  }
+
+  _V3 tangent(double t) {
+    const dt = 0.005;
+    return (at((t + dt).clamp(0, 1)) - at((t - dt).clamp(0, 1))).normalized;
+  }
+
+  double closestT(_V3 target) {
+    double lo = 0, hi = 1;
+    for (int i = 0; i < 24; i++) {
+      final m1 = lo + (hi - lo) / 3;
+      final m2 = hi - (hi - lo) / 3;
+      if (at(m1).distanceTo(target) < at(m2).distanceTo(target)) hi = m2;
+      else lo = m1;
+    }
+    return (lo + hi) / 2;
   }
 }
 
-// ── Ink-wipe painter ──────────────────────────────────────────────────────────
+class _Camera {
+  _Camera(this.pos, _V3 fwd) {
+    forward = fwd.normalized;
+    right = forward.cross(const _V3(0, 1, 0)).normalized;
+    up = right.cross(forward).normalized;
+  }
+  final _V3 pos;
+  late final _V3 forward, right, up;
+
+  Offset? project(_V3 world, double fl, Size screen) {
+    final rel = world - pos;
+    final z = rel.dot(forward);
+    if (z < 0.5) return null;
+    return Offset(
+      screen.width / 2 + rel.dot(right) * fl / z,
+      screen.height / 2 - rel.dot(up) * fl / z,
+    );
+  }
+
+  double zOf(_V3 world) => (world - pos).dot(forward);
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// Ink-wipe transition
+// ══════════════════════════════════════════════════════════════════════════════
 
 class _InkWipePainter extends CustomPainter {
   const _InkWipePainter(this.t);
-  final double t; // 1 = fully covered, 0 = fully revealed
+  final double t;
 
-  // Fixed drop centres in normalised [0,1] space. Centre leads, corners follow.
   static const _drops = [
-    Offset(0.50, 0.50), // centre — leads
+    Offset(0.50, 0.50),
     Offset(0.00, 0.00), Offset(1.00, 0.00),
     Offset(0.00, 1.00), Offset(1.00, 1.00),
     Offset(0.50, 0.00), Offset(0.50, 1.00),
@@ -620,19 +600,13 @@ class _InkWipePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (t <= 0) return;
     final paint = Paint()..color = const Color(0xFF1A1612);
-    final diag =
-        math.sqrt(size.width * size.width + size.height * size.height);
-    // Each drop needs to grow to cover the whole screen from its corner,
-    // so max radius = screen diagonal.
+    final diag = math.sqrt(size.width * size.width + size.height * size.height);
     final maxR = diag * 0.72;
-
     for (var i = 0; i < _drops.length; i++) {
-      // Outer drops are slightly delayed relative to the centre drop.
       final delay = i == 0 ? 0.0 : (i / _drops.length) * 0.18;
       final raw = (t - delay) / (1.0 - delay);
       final localT = raw.clamp(0.0, 1.0);
       if (localT <= 0) continue;
-      // Ease-out: fast start, slow finish — feels like ink bleeding.
       final eased = 1.0 - (1.0 - localT) * (1.0 - localT);
       canvas.drawCircle(
         Offset(_drops[i].dx * size.width, _drops[i].dy * size.height),
@@ -646,7 +620,9 @@ class _InkWipePainter extends CustomPainter {
   bool shouldRepaint(_InkWipePainter old) => old.t != t;
 }
 
-// ── VFX painter ───────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+// VFX painter
+// ══════════════════════════════════════════════════════════════════════════════
 
 class _VfxPainter extends CustomPainter {
   const _VfxPainter({required this.effects, required this.flashOpacity});
@@ -655,20 +631,13 @@ class _VfxPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Screen flash
     if (flashOpacity > 0) {
-      canvas.drawRect(
-        Offset.zero & size,
-        Paint()
-          ..color = Color.fromRGBO(245, 240, 225, flashOpacity * 0.7),
-      );
+      canvas.drawRect(Offset.zero & size,
+          Paint()..color = Color.fromRGBO(245, 240, 225, flashOpacity * 0.7));
     }
-
     for (final e in effects) {
       if (e.life <= 0) continue;
       final alpha = e.life.clamp(0.0, 1.0);
-
-      // Slash line
       final dx = math.cos(e.angle) * 55;
       final dy = math.sin(e.angle) * 55;
       canvas.drawLine(
@@ -680,8 +649,6 @@ class _VfxPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round
           ..style = PaintingStyle.stroke,
       );
-
-      // Second cross-slash for hit kills
       if (e.particles.length > 8) {
         final dx2 = math.cos(e.angle + math.pi / 2) * 30;
         final dy2 = math.sin(e.angle + math.pi / 2) * 30;
@@ -695,15 +662,12 @@ class _VfxPainter extends CustomPainter {
             ..style = PaintingStyle.stroke,
         );
       }
-
-      // Particles
       for (final p in e.particles) {
         if (p.life <= 0) continue;
         canvas.drawCircle(
           e.screenPos + p.pos,
           (3.0 * p.life + 0.8).clamp(0.5, 5.0),
-          Paint()
-            ..color = p.color.withOpacity((p.life * alpha).clamp(0.0, 1.0)),
+          Paint()..color = p.color.withOpacity((p.life * alpha).clamp(0.0, 1.0)),
         );
       }
     }
@@ -713,7 +677,9 @@ class _VfxPainter extends CustomPainter {
   bool shouldRepaint(_VfxPainter old) => true;
 }
 
-// ── Demon label ───────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+// Demon label widget
+// ══════════════════════════════════════════════════════════════════════════════
 
 class _DemonLabel extends StatelessWidget {
   const _DemonLabel({
@@ -728,46 +694,30 @@ class _DemonLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (number == 0) {
-      // Unlocked, plain demon — just a subtle target indicator
       return Container(
-        width: 32,
-        height: 32,
+        width: 32, height: 32,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           border: Border.all(color: const Color(0x66EFE7D6), width: 1.5),
         ),
         child: const Center(
-          child: Text(
-            '斬',
-            style: TextStyle(
-              color: Color(0xAAEFE7D6),
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          child: Text('斬',
+              style: TextStyle(color: Color(0xAAEFE7D6), fontSize: 13, fontWeight: FontWeight.w700)),
         ),
       );
     }
-
-    // Numbered demon: show required number and lock status
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: locked
-            ? const Color(0xCC2A0800)
-            : const Color(0xCC001800),
+        color: locked ? const Color(0xCC2A0800) : const Color(0xCC001800),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: locked
-              ? const Color(0xCCE5392B)
-              : const Color(0xCC88EFE7D6),
+          color: locked ? const Color(0xCCE5392B) : const Color(0xCC88EFE7D6),
           width: 1.5,
         ),
         boxShadow: [
           BoxShadow(
-            color: locked
-                ? const Color(0x88E5392B)
-                : const Color(0x44EFE7D6),
+            color: locked ? const Color(0x88E5392B) : const Color(0x44EFE7D6),
             blurRadius: 8,
           ),
         ],
@@ -775,50 +725,49 @@ class _DemonLabel extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            '$number',
-            style: TextStyle(
-              color: locked
-                  ? const Color(0xFFE5392B)
-                  : const Color(0xFFEFE7D6),
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-              height: 1.0,
-            ),
-          ),
-          Text(
-            locked ? '$killedSoFar / $number' : '斬',
-            style: TextStyle(
-              color: locked
-                  ? const Color(0xAAE5392B)
-                  : const Color(0xAAEFE7D6),
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+          Text('$number',
+              style: TextStyle(
+                color: locked ? const Color(0xFFE5392B) : const Color(0xFFEFE7D6),
+                fontSize: 22, fontWeight: FontWeight.w900, height: 1.0,
+              )),
+          Text(locked ? '$killedSoFar / $number' : '斬',
+              style: TextStyle(
+                color: locked ? const Color(0xAAE5392B) : const Color(0xAAEFE7D6),
+                fontSize: 10, fontWeight: FontWeight.w600,
+              )),
         ],
       ),
     );
   }
 }
 
-// ── Data classes ──────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+// Data classes
+// ══════════════════════════════════════════════════════════════════════════════
 
-class _DemonMesh {
-  _DemonMesh({
-    required this.demon,
-    required this.mesh,
-    required this.glow,
-    required this.curveT,
-    required this.baseY,
-  });
+class _Ring {
+  _Ring({required this.center, required this.tangent, required this.z});
+  final _V3 center, tangent;
+  final double z;
+}
 
+class _DemonData {
+  _DemonData({required this.demon, required this.t, required this.xOffset});
   final Demon demon;
-  final THREE.Mesh mesh;
-  final THREE.PointLight glow;
-  final double curveT;
-  final double baseY;
+  final double t, xOffset;
   bool dead = false;
+}
+
+class _VisibleDemon {
+  _VisibleDemon({
+    required this.data,
+    required this.screenPos,
+    required this.screenRadius,
+    required this.depth,
+  });
+  final _DemonData data;
+  final Offset screenPos;
+  final double screenRadius, depth;
 }
 
 class _SlashEffect {
@@ -828,7 +777,6 @@ class _SlashEffect {
     required this.color,
     required this.particles,
   });
-
   final Offset screenPos;
   final double angle;
   final Color color;
@@ -837,9 +785,7 @@ class _SlashEffect {
 }
 
 class _Particle {
-  _Particle({required Offset vel, required this.color})
-      : vel = vel;
-
+  _Particle({required this.vel, required this.color});
   Offset vel;
   final Color color;
   Offset pos = Offset.zero;
