@@ -122,10 +122,9 @@ class _CorridorViewState extends State<CorridorView>
     }
     _demons = rawDemons;
 
-    // Seed the smoothed forward to the actual starting direction so the
-    // camera doesn't swing from the default on the very first frame.
     final startTang = _curve.tangent(0.0);
     _smoothFwd = _V3(startTang.x, -0.15, startTang.z).normalized;
+    _smoothVpX = _screen.width / 2;
 
     _updateCamera();
     _sceneReady = true;
