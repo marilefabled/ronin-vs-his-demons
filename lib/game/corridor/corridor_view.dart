@@ -639,7 +639,8 @@ class _Curve3 {
   }
 
   _V3 tangent(double t) {
-    const dt = 0.005;
+    // Wide stencil (2 %) averages over local noise in the sampled curve.
+    const dt = 0.02;
     return (at((t + dt).clamp(0, 1)) - at((t - dt).clamp(0, 1))).normalized;
   }
 
