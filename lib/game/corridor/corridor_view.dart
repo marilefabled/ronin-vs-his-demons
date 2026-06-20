@@ -658,7 +658,10 @@ class _Curve3 {
 class _Camera {
   _Camera(this.pos, _V3 fwd) {
     forward = fwd.normalized;
-    right = forward.cross(const _V3(0, 1, 0)).normalized;
+    // Guard against gimbal lock: if forward ≈ world-up, fall back to world-X.
+    var r = forward.cross(const _V3(0, 1, 0));
+    if (r.length < 0.01) r = forward.cross(const _V3(1, 0, 0));
+    right = r.normalized;
     up = right.cross(forward).normalized;
   }
   final _V3 pos;
