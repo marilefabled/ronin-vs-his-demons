@@ -2,6 +2,7 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'game/corridor/corridor_view.dart';
 import 'game/flamekut_game.dart';
 
 void main() async {
