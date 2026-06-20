@@ -99,24 +99,29 @@ class _CorridorViewState extends State<CorridorView>
   }
 
   Future<void> _initGl() async {
-    _gl = FlutterGlPlugin();
-    await _gl.initialize(options: {
-      'antialias': true,
-      'alpha': false,
-      'width': _width.toInt(),
-      'height': _height.toInt(),
-      'dpr': _dpr,
-    });
-    if (!mounted) return;
-    setState(() {}); // textureId is available now
+    try {
+      _gl = FlutterGlPlugin();
+      await _gl.initialize(options: {
+        'antialias': true,
+        'alpha': false,
+        'width': _width.toInt(),
+        'height': _height.toInt(),
+        'dpr': _dpr,
+      });
+      if (!mounted) return;
+      setState(() {});
 
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    if (!mounted || _disposed) return;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (!mounted || _disposed) return;
 
-    await _gl.prepareContext();
-    _buildScene();
-    setState(() => _glReady = true);
-    _animate();
+      await _gl.prepareContext();
+      _buildScene();
+      setState(() => _glReady = true);
+      _animate();
+    } catch (e) {
+      // GL unavailable (sandbox, driver, entitlement issue) — skip 3D
+      if (mounted && !_disposed && !_done) _finish();
+    }
   }
 
   @override
