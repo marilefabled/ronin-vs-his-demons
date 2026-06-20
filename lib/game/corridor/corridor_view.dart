@@ -376,26 +376,21 @@ class _ScenePainter extends CustomPainter {
     required this.t,
     required this.fl,
     required this.screen,
+    required this.vpX,
     required this.visible,
     required this.time,
   });
 
   final _Camera camera;
   final _Curve3 curve;
-  final double t, fl, time;
+  final double t, fl, time, vpX;
   final Size screen;
   final List<_VisibleDemon> visible;
 
   static const _up = _V3(0, 1, 0);
 
-  // Vanishing point: where a point further along the curve projects to screen
-  Offset _vp(Size size) {
-    final ahead = curve.at((t + 0.18).clamp(0.0, 1.0));
-    final sp = camera.project(ahead, fl, size);
-    final x = (sp?.dx ?? size.width / 2).clamp(size.width * 0.15, size.width * 0.85);
-    // Horizon sits at ~38% from top (camera pitched down)
-    return Offset(x, size.height * 0.38);
-  }
+  // Vanishing point uses the pre-smoothed vpX from state — no in-painter jitter.
+  Offset _vp(Size size) => Offset(vpX, size.height * 0.38);
 
   @override
   void paint(Canvas canvas, Size size) {
