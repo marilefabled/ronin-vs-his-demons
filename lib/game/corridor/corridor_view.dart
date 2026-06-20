@@ -156,6 +156,14 @@ class _CorridorViewState extends State<CorridorView>
     ).normalized;
 
     _camera = _Camera(camPos, _smoothFwd);
+
+    // Smooth the vanishing-point x so ground lines don't jitter.
+    final farPt = _curve.at((_t + 0.22).clamp(0.0, 1.0));
+    final farSp = _camera.project(farPt, _fl, _screen);
+    if (farSp != null) {
+      final tx = farSp.dx.clamp(_screen.width * 0.12, _screen.width * 0.88);
+      _smoothVpX += (tx - _smoothVpX) * 0.04; // slow drift
+    }
   }
 
   void _onTick(Duration elapsed) {
