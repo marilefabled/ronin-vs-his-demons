@@ -40,6 +40,13 @@ class FlamekutApp extends StatelessWidget {
             ),
           ),
         ),
+        overlayBuilderMap: {
+          'corridor': (context, game) => CorridorView(
+            path: game.pathPoints,
+            demons: game.demons,
+            onComplete: game.onCorridorComplete,
+          ),
+        },
       ),
     );
   }
