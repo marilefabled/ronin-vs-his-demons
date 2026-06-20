@@ -707,6 +707,8 @@ class FlamekutGame extends FlameGame {
     voice.play(VoiceLine.go);
     _runStartT = _now();
     _updateHud();
+    _preFadeVolume = bgm.baseVolume;
+    unawaited(_fadeBgm(to: 0.0, ms: 600));
     overlays.add('corridor');
   }
 
@@ -714,6 +716,7 @@ class FlamekutGame extends FlameGame {
   /// [killedCount] is how many demons the player slew in the corridor.
   void onCorridorComplete(int killedCount) {
     overlays.remove('corridor');
+    unawaited(_fadeBgm(to: _preFadeVolume, ms: 900));
     phase = GamePhase.running;
     // Apply kills from the 3D phase: remove that many demons from the world.
     var remaining = killedCount;
@@ -728,6 +731,15 @@ class FlamekutGame extends FlameGame {
     }
     // Transition immediately to outcome — the samurai "arrived" off-screen.
     _onArrived();
+  }
+
+  Future<void> _fadeBgm({required double to, required int ms}) async {
+    final from = bgm.baseVolume;
+    const steps = 24;
+    for (var i = 1; i <= steps; i++) {
+      await bgm.setVolume(from + (to - from) * i / steps);
+      await Future<void>.delayed(Duration(milliseconds: ms ~/ steps));
+    }
   }
 
   double _now() => DateTime.now().millisecondsSinceEpoch / 1000.0;
