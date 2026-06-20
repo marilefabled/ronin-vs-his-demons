@@ -118,6 +118,7 @@ class FlamekutGame extends FlameGame {
   LevelOutcome? _levelOutcome;
   bool _wasPaused = false;
   double _runStartT = 0;
+  double _preFadeVolume = 0.32;
 
   /// Time scale applied to enemy/projectile/hazard/item motion. Slowed
   /// by samurai's Slow power-up.
