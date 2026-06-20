@@ -88,7 +88,14 @@ class _CorridorViewState extends State<CorridorView>
   }
 
   void _buildScene() {
-    var pts = widget.path.map((p) => _V3(p.x - 540, 0, p.y - 960)).toList();
+    // Subsample: drop points closer than 18 units to each other.
+    // Raw gesture paths can have 500+ near-duplicate points which make
+    // Catmull-Rom oscillate wildly between them.
+    final raw = widget.path.map((p) => _V3(p.x - 540, 0, p.y - 960)).toList();
+    var pts = <_V3>[];
+    for (final p in raw) {
+      if (pts.isEmpty || pts.last.distanceTo(p) >= 18.0) pts.add(p);
+    }
     if (pts.isEmpty) pts = [_V3(0, 0, 400), _V3(0, 0, -400)];
     else if (pts.length < 2) pts = [...pts, _V3(pts.first.x, 0, pts.first.z - 400)];
 
