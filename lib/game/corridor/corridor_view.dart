@@ -861,7 +861,8 @@ class _DemonLabel extends StatelessWidget {
 class _DemonData {
   _DemonData({required this.demon, required this.t, required this.xOffset});
   final Demon demon;
-  final double t, xOffset;
+  double t; // mutable: adjusted during spacing pass in _buildScene
+  final double xOffset;
   bool dead = false;
 }
 
