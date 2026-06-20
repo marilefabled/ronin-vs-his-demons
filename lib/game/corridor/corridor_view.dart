@@ -124,10 +124,24 @@ class _CorridorViewState extends State<CorridorView>
   void _updateCamera() {
     final cp = _curve.at(_t);
     final camPos = _V3(cp.x, cp.y + _eyeH, cp.z);
-    final tang = _curve.tangent(_t);
-    // Pitch down ~10° so we see the ground ahead
-    final fwd = _V3(tang.x, -0.18, tang.z).normalized;
-    _camera = _Camera(camPos, fwd);
+
+    // Target direction: look 8% of the curve ahead for a stable bearing,
+    // rather than using the derivative at exactly _t (prone to spikes).
+    final lookPt = _curve.at((_t + 0.08).clamp(0.0, 1.0));
+    var dir = lookPt - cp;
+    if (dir.length < 0.5) dir = _curve.tangent(_t); // fallback for very short paths
+    final targetFwd = _V3(dir.x, -0.15 * dir.length, dir.z).normalized;
+
+    // Exponential smoothing: ~10 % blend per frame ≈ 0.15 s lag at 60 fps.
+    // This kills the sudden snaps when the curve has a sharp kink.
+    const alpha = 0.10;
+    _smoothFwd = _V3(
+      _smoothFwd.x + (targetFwd.x - _smoothFwd.x) * alpha,
+      _smoothFwd.y + (targetFwd.y - _smoothFwd.y) * alpha,
+      _smoothFwd.z + (targetFwd.z - _smoothFwd.z) * alpha,
+    ).normalized;
+
+    _camera = _Camera(camPos, _smoothFwd);
   }
 
   void _onTick(Duration elapsed) {
