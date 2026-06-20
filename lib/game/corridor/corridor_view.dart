@@ -322,6 +322,7 @@ class _CorridorViewState extends State<CorridorView>
                 t: _t,
                 fl: _fl,
                 screen: _screen,
+                vpX: _smoothVpX,
                 visible: List.unmodifiable(_visible),
                 time: _lastTick.inMilliseconds / 1000.0,
               ),
