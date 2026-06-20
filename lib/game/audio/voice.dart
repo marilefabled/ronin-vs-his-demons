@@ -57,6 +57,8 @@ class Bgm {
     } catch (_) {}
   }
 
+  double get baseVolume => _baseVolume;
+
   Future<void> setVolume(double v) async {
     _baseVolume = v.clamp(0.0, 1.0);
     try {
