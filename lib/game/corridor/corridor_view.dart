@@ -198,28 +198,24 @@ class _CorridorViewState extends State<CorridorView>
     _visible = [];
     for (final d in _demons) {
       if (d.dead) continue;
+      if (d.t <= _t) continue; // camera already passed this demon
       final cp = _curve.at(d.t);
       final wp = _V3(cp.x + d.xOffset, cp.y + 36, cp.z);
       final z = _camera.zOf(wp);
-      if (z < _autoKillZ || z > 3000) continue;
+      if (z < 1 || z > 3200) continue; // must be ahead and not over the horizon
       final sp = _camera.project(wp, fl, _screen);
       if (sp == null) continue;
-      final r = (38 * fl / z).clamp(12.0, 200.0);
+      final r = (38 * fl / z).clamp(12.0, 220.0);
       _visible.add(_VisibleDemon(data: d, screenPos: sp, screenRadius: r, depth: z));
     }
     _visible.sort((a, b) => b.depth.compareTo(a.depth));
   }
 
-  // Automatically slay any demon the camera walks into
+  // Kill demons the camera walks past (t-based, not z-based — reliable ordering).
   void _checkAutoKill() {
     for (final d in _demons) {
-      if (d.dead) continue;
-      final cp = _curve.at(d.t);
-      final wp = _V3(cp.x + d.xOffset, cp.y + 36, cp.z);
-      final z = _camera.zOf(wp);
-      if (z > 0 && z < _autoKillZ) {
-        _autoSlay(d);
-      }
+      if (d.dead || d.t > _t) continue;
+      _autoSlay(d);
     }
   }
 
