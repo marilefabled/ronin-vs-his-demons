@@ -102,10 +102,25 @@ class _CorridorViewState extends State<CorridorView>
     _curve = _Curve3(pts);
 
     final rng = math.Random(42);
-    _demons = widget.demons.where((d) => !d.dead).map((d) {
-      final t = _curve.closestT(_V3(d.position.x - 540, 0, d.position.y - 960));
-      return _DemonData(demon: d, t: t, xOffset: rng.nextDouble() * 60 - 30);
-    }).toList();
+    // Map each demon to its curve-t, clamped so nothing spawns at the very
+    // start (insta-kill) or at the very end (never reached).
+    final rawDemons = widget.demons.where((d) => !d.dead).map((d) {
+      final raw = _curve.closestT(_V3(d.position.x - 540, 0, d.position.y - 960));
+      return _DemonData(
+        demon: d,
+        t: raw.clamp(0.14, 0.88),
+        xOffset: rng.nextDouble() * 60 - 30,
+      );
+    }).toList()
+      ..sort((a, b) => a.t.compareTo(b.t)); // encounter in path order
+
+    // Enforce minimum spacing so demons close in 2D don't kill back-to-back.
+    const minSpacing = 0.10;
+    for (int i = 1; i < rawDemons.length; i++) {
+      final needed = rawDemons[i - 1].t + minSpacing;
+      if (rawDemons[i].t < needed) rawDemons[i].t = needed.clamp(0.0, 0.93);
+    }
+    _demons = rawDemons;
 
     // Seed the smoothed forward to the actual starting direction so the
     // camera doesn't swing from the default on the very first frame.
