@@ -48,11 +48,11 @@ class _CorridorViewState extends State<CorridorView>
   Duration _lastTick = Duration.zero;
 
   double _t = 0;
-  _V3 _smoothFwd = const _V3(0, -0.15, -1); // exponentially-smoothed camera forward
+  _V3 _smoothFwd = const _V3(0, -0.15, -1);
+  double _smoothVpX = 540.0; // screen-x of vanishing point, exponentially smoothed
   static const _speed = 0.095;
   static const _eyeH = 55.0;
   static const _fovV = 70.0 * math.pi / 180;
-  static const _autoKillZ = 90.0;
 
   List<_VisibleDemon> _visible = [];
   bool _sceneReady = false;
