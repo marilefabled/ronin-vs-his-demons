@@ -289,8 +289,13 @@ class _CorridorViewState extends State<CorridorView>
   void _tapSlay(_VisibleDemon v, Offset tapPos) {
     v.data.dead = true;
     _killedCount++;
-    _addSlash(tapPos, hit: true);
-    _flashOpacity = 0.55;
+    for (int i = 0; i < 3; i++) {
+      _addSlash(tapPos, hit: true, angleOffset: (i - 1) * 0.38);
+    }
+    _inkRings.add(_InkRing(pos: tapPos, color: const Color(0xFF1A1612)));
+    _inkRings.add(_InkRing(pos: tapPos, color: const Color(0xFFE5392B)));
+    _shakeAmt = 16.0;
+    _flashOpacity = 1.0;
     widget.sfx.play(Sfx.slash);
     widget.voice.playCombo(_killedCount);
     _refreshVisible();
