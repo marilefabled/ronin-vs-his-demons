@@ -239,16 +239,24 @@ class _CorridorViewState extends State<CorridorView>
   }
 
   void _tickVfx(double dt) {
-    if (_flashOpacity > 0) _flashOpacity = (_flashOpacity - dt * 3.5).clamp(0, 1);
+    if (_flashOpacity > 0) _flashOpacity = (_flashOpacity - dt * 2.8).clamp(0, 1);
+    if (_shakeAmt > 0) _shakeAmt = (_shakeAmt - dt * 90).clamp(0, 30);
+
     _slashEffects.removeWhere((e) => e.life <= 0);
     for (final e in _slashEffects) {
-      e.life -= dt * 2.2;
+      e.life -= dt * 1.6;
       for (final p in e.particles) {
         if (p.life <= 0) continue;
-        p.life -= dt * 1.8;
+        p.life -= dt * 1.4;
         p.pos = p.pos + p.vel * dt;
-        p.vel = p.vel * 0.86;
+        p.vel = Offset(p.vel.dx * 0.84, p.vel.dy * 0.84 + dt * 320); // gravity
       }
+    }
+
+    _inkRings.removeWhere((r) => r.life <= 0);
+    for (final r in _inkRings) {
+      r.life -= dt * 1.6;
+      r.radius += dt * 340;
     }
   }
 
