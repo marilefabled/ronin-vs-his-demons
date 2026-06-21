@@ -859,10 +859,12 @@ class _DemonLabel extends StatelessWidget {
 // ══════════════════════════════════════════════════════════════════════════════
 
 class _DemonData {
-  _DemonData({required this.demon, required this.t, required this.xOffset});
+  _DemonData({required this.demon, required this.t, required this.xOffset})
+      : bodyRadius = demon is TurretDemon ? 44.0 : 36.0;
   final Demon demon;
-  double t; // mutable: adjusted during spacing pass in _buildScene
+  double t;
   final double xOffset;
+  final double bodyRadius; // matches the 2D game's actual bodyRadius
   bool dead = false;
 }
 
