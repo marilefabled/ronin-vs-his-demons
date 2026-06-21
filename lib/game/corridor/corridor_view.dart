@@ -297,22 +297,30 @@ class _CorridorViewState extends State<CorridorView>
     if (mounted) setState(() {});
   }
 
-  void _addSlash(Offset pos, {required bool hit, bool rejected = false}) {
+  void _addSlash(Offset pos, {required bool hit, bool rejected = false, double angleOffset = 0}) {
     final rng = math.Random();
-    final angle = -math.pi / 4 + rng.nextDouble() * math.pi / 2;
+    final angle = -math.pi / 4 + rng.nextDouble() * math.pi / 3 + angleOffset;
     final base = rejected
         ? const Color(0xFFE5392B)
         : hit ? const Color(0xFFEFE7D6) : const Color(0x88EFE7D6);
-    final n = hit ? 16 : 5;
+    final n = hit ? 30 : 5;
     final particles = List<_Particle>.generate(n, (i) {
-      final a = i * math.pi * 2 / n + rng.nextDouble() * 0.5;
-      final spd = hit ? 100.0 + rng.nextDouble() * 180 : 35.0 + rng.nextDouble() * 55;
+      final a = i * math.pi * 2 / n + rng.nextDouble() * 0.6;
+      final spd = hit ? 120.0 + rng.nextDouble() * 260 : 35.0 + rng.nextDouble() * 55;
+      final isInk = i % 4 == 0 && hit;
       return _Particle(
         vel: Offset(math.cos(a) * spd, math.sin(a) * spd),
-        color: (i % 3 == 0 && hit) ? const Color(0xFFE5392B) : base,
+        color: isInk ? const Color(0xFF1A1612) : (i % 5 == 0 ? const Color(0xFFE5392B) : base),
+        size: isInk ? 2.8 : (1.0 + rng.nextDouble() * 0.8),
       );
     });
-    _slashEffects.add(_SlashEffect(screenPos: pos, angle: angle, color: base, particles: particles));
+    _slashEffects.add(_SlashEffect(
+      screenPos: pos,
+      angle: angle,
+      color: base,
+      particles: particles,
+      halfLen: hit ? 140.0 : 48.0,
+    ));
   }
 
   void _finish() {
