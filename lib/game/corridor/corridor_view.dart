@@ -205,7 +205,7 @@ class _CorridorViewState extends State<CorridorView>
       if (z < 1 || z > 3200) continue; // must be ahead and not over the horizon
       final sp = _camera.project(wp, fl, _screen);
       if (sp == null) continue;
-      final r = (38 * fl / z).clamp(12.0, 220.0);
+      final r = (d.bodyRadius * fl / z).clamp(12.0, 220.0);
       _visible.add(_VisibleDemon(data: d, screenPos: sp, screenRadius: r, depth: z));
     }
     _visible.sort((a, b) => b.depth.compareTo(a.depth));
