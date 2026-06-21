@@ -834,54 +834,98 @@ class _InkWipePainter extends CustomPainter {
 // ══════════════════════════════════════════════════════════════════════════════
 
 class _VfxPainter extends CustomPainter {
-  const _VfxPainter({required this.effects, required this.flashOpacity});
+  const _VfxPainter({
+    required this.effects,
+    required this.inkRings,
+    required this.flashOpacity,
+    required this.shakeAmt,
+    required this.time,
+  });
   final List<_SlashEffect> effects;
-  final double flashOpacity;
+  final List<_InkRing> inkRings;
+  final double flashOpacity, shakeAmt, time;
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Flash: >0.5 = red phase, ≤0.5 = paper phase
     if (flashOpacity > 0) {
-      canvas.drawRect(
-        Offset.zero & size,
-        Paint()..color = Color.fromRGBO(245, 240, 225, flashOpacity * 0.65),
+      if (flashOpacity > 0.5) {
+        final redA = ((flashOpacity - 0.5) * 2).clamp(0.0, 1.0) * 0.55;
+        canvas.drawRect(Offset.zero & size,
+            Paint()..color = Color.fromRGBO(229, 57, 43, redA));
+      } else {
+        final paperA = (flashOpacity * 2).clamp(0.0, 1.0) * 0.50;
+        canvas.drawRect(Offset.zero & size,
+            Paint()..color = Color.fromRGBO(245, 240, 225, paperA));
+      }
+    }
+
+    // Screen shake: translate the effects layer (not the flash)
+    if (shakeAmt > 0) {
+      final sx = math.sin(time * 53.0) * shakeAmt;
+      final sy = math.cos(time * 37.0) * shakeAmt;
+      canvas.save();
+      canvas.translate(sx, sy);
+    }
+
+    // Expanding ink rings
+    for (final r in inkRings) {
+      if (r.life <= 0) continue;
+      final a = r.life.clamp(0.0, 1.0);
+      canvas.drawCircle(
+        r.pos, r.radius,
+        Paint()
+          ..color = r.color.withOpacity(a * 0.75)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4.0 * a + 0.5,
       );
     }
+
+    // Slash strokes + particles
     for (final e in effects) {
       if (e.life <= 0) continue;
       final alpha = e.life.clamp(0.0, 1.0);
-      final dx = math.cos(e.angle) * 60;
-      final dy = math.sin(e.angle) * 60;
+      final hl = e.halfLen;
+
+      // Main slash line
+      final dx = math.cos(e.angle) * hl;
+      final dy = math.sin(e.angle) * hl;
       canvas.drawLine(
         e.screenPos + Offset(-dx, -dy),
         e.screenPos + Offset(dx, dy),
         Paint()
           ..color = e.color.withOpacity(alpha)
-          ..strokeWidth = 3.5 * alpha + 0.5
-          ..strokeCap = StrokeCap.round
-          ..style = PaintingStyle.stroke,
+          ..strokeWidth = 5.0 * alpha + 0.5
+          ..strokeCap = StrokeCap.round,
       );
+
+      // Cross stroke (shorter, darker)
       if (e.particles.length > 8) {
-        final dx2 = math.cos(e.angle + math.pi / 2) * 34;
-        final dy2 = math.sin(e.angle + math.pi / 2) * 34;
+        final dx2 = math.cos(e.angle + math.pi / 2) * hl * 0.4;
+        final dy2 = math.sin(e.angle + math.pi / 2) * hl * 0.4;
         canvas.drawLine(
           e.screenPos + Offset(-dx2, -dy2),
           e.screenPos + Offset(dx2, dy2),
           Paint()
-            ..color = e.color.withOpacity(alpha * 0.5)
-            ..strokeWidth = 2.0 * alpha
-            ..strokeCap = StrokeCap.round
-            ..style = PaintingStyle.stroke,
+            ..color = const Color(0xFF1A1612).withOpacity(alpha * 0.6)
+            ..strokeWidth = 3.0 * alpha
+            ..strokeCap = StrokeCap.round,
         );
       }
+
+      // Particles (ink blobs with gravity trail)
       for (final p in e.particles) {
         if (p.life <= 0) continue;
+        final pa = (p.life * alpha).clamp(0.0, 1.0);
+        final r = (p.size * 5.5 * p.life + 0.5).clamp(0.5, 9.0);
         canvas.drawCircle(
-          e.screenPos + p.pos,
-          (3.0 * p.life + 0.8).clamp(0.5, 5.5),
-          Paint()..color = p.color.withOpacity((p.life * alpha).clamp(0.0, 1.0)),
+          e.screenPos + p.pos, r,
+          Paint()..color = p.color.withOpacity(pa),
         );
       }
     }
+
+    if (shakeAmt > 0) canvas.restore();
   }
 
   @override
