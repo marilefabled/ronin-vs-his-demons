@@ -363,7 +363,10 @@ class _CorridorViewState extends State<CorridorView>
               child: CustomPaint(
                 painter: _VfxPainter(
                   effects: List.unmodifiable(_slashEffects),
+                  inkRings: List.unmodifiable(_inkRings),
                   flashOpacity: _flashOpacity,
+                  shakeAmt: _shakeAmt,
+                  time: _lastTick.inMilliseconds / 1000.0,
                 ),
               ),
             ),
