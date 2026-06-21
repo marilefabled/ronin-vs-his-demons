@@ -561,50 +561,111 @@ class _ScenePainter extends CustomPainter {
   void _drawDemon(Canvas canvas, _VisibleDemon v, Offset vp) {
     final sp = v.screenPos;
     final r = v.screenRadius;
+    final d = v.data.demon;
     final pulse = 0.88 + math.sin(time * 1.9 + v.data.t * 11) * 0.12;
+    final strokeW = (3.5 * fl / v.depth).clamp(1.0, 6.0);
 
     // Ground shadow
     final shadowY = vp.dy + (sp.dy - vp.dy) * 0.85 + r * 0.4;
     canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(sp.dx, shadowY),
-        width: r * 1.8,
-        height: r * 0.35,
-      ),
+      Rect.fromCenter(center: Offset(sp.dx, shadowY), width: r * 1.9, height: r * 0.32),
       Paint()..color = const Color(0x40000000),
     );
 
-    // Red aura glow
-    canvas.drawCircle(
-      sp,
-      r * 1.8 * pulse,
-      Paint()
-        ..color = const Color(0x44E5392B)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16),
-    );
+    if (d is TurretDemon) {
+      // ── Turret: bigger, rotating barrel, aim-warn glow ─────────────────
+      // Strong pulsing glow (aim warn)
+      final warnPulse = 0.6 + math.sin(time * 3.5 + v.data.t * 8) * 0.4;
+      canvas.drawCircle(sp, r * 2.2 * warnPulse,
+          Paint()
+            ..color = Color.fromARGB((80 * warnPulse).round(), 0xE5, 0x39, 0x2B)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 20));
 
-    // Ink body
-    canvas.drawCircle(sp, r, Paint()..color = const Color(0xFF1A1612));
+      // Ink body
+      canvas.drawCircle(sp, r, Paint()..color = const Color(0xFF1A1612));
+      canvas.drawCircle(sp, r,
+          Paint()
+            ..color = const Color(0xFFE5392B)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = strokeW * 1.4);
 
-    // Red rim
-    canvas.drawCircle(
-      sp,
-      r,
-      Paint()
-        ..color = const Color(0xCCE5392B)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = (3.5 * fl / v.depth).clamp(1.0, 6.0),
-    );
+      // Rotating barrel — thick ink stroke
+      final barrelAngle = time * 0.9 + v.data.t * 5;
+      final barrelLen = r * 1.15;
+      canvas.drawLine(
+        sp,
+        Offset(sp.dx + math.cos(barrelAngle) * barrelLen,
+               sp.dy + math.sin(barrelAngle) * barrelLen),
+        Paint()
+          ..color = const Color(0xFF3A1008)
+          ..strokeWidth = r * 0.28
+          ..strokeCap = StrokeCap.round,
+      );
 
-    // Eyes
-    final eyeY = sp.dy - r * 0.15;
-    final eyeR = r * 0.16;
-    final eyeOff = r * 0.3;
-    for (final sx in [-1.0, 1.0]) {
-      canvas.drawCircle(Offset(sp.dx + sx * eyeOff, eyeY), eyeR,
+      // Single large eye (barrel camera)
+      canvas.drawCircle(sp, r * 0.28,
           Paint()..color = const Color(0xFFFF2200));
-      canvas.drawCircle(Offset(sp.dx + sx * eyeOff, eyeY), eyeR * 0.42,
+      canvas.drawCircle(sp, r * 0.12,
           Paint()..color = const Color(0xFFFFCC00));
+
+    } else if (d is OrbitalDemon) {
+      // ── Orbital: orbit ring, eerie blue-tinged aura ─────────────────────
+      // Orbit ring
+      final ringR = r * 1.55;
+      canvas.drawCircle(sp, ringR,
+          Paint()
+            ..color = const Color(0x55AA44FF)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = (1.5 * fl / v.depth).clamp(0.8, 3.0));
+
+      // Aura
+      canvas.drawCircle(sp, r * 1.7 * pulse,
+          Paint()
+            ..color = const Color(0x44882BE5)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14));
+
+      // Ink body
+      canvas.drawCircle(sp, r, Paint()..color = const Color(0xFF1A1612));
+      canvas.drawCircle(sp, r,
+          Paint()
+            ..color = const Color(0xCC882BE5)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = strokeW);
+
+      // Eyes (slightly wider apart, glowing purple)
+      final eyeY = sp.dy - r * 0.15;
+      final eyeR = r * 0.15;
+      for (final sx in [-1.0, 1.0]) {
+        canvas.drawCircle(Offset(sp.dx + sx * r * 0.34, eyeY), eyeR,
+            Paint()..color = const Color(0xFFBB44FF));
+        canvas.drawCircle(Offset(sp.dx + sx * r * 0.34, eyeY), eyeR * 0.4,
+            Paint()..color = const Color(0xFFFFAAFF));
+      }
+
+    } else {
+      // ── PatrolDemon / base: standard red ink demon ───────────────────────
+      canvas.drawCircle(sp, r * 1.8 * pulse,
+          Paint()
+            ..color = const Color(0x44E5392B)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14));
+
+      canvas.drawCircle(sp, r, Paint()..color = const Color(0xFF1A1612));
+      canvas.drawCircle(sp, r,
+          Paint()
+            ..color = const Color(0xCCE5392B)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = strokeW);
+
+      // Red eyes
+      final eyeY = sp.dy - r * 0.15;
+      final eyeR = r * 0.16;
+      final eyeOff = r * 0.3;
+      for (final sx in [-1.0, 1.0]) {
+        canvas.drawCircle(Offset(sp.dx + sx * eyeOff, eyeY), eyeR,
+            Paint()..color = const Color(0xFFFF2200));
+        canvas.drawCircle(Offset(sp.dx + sx * eyeOff, eyeY), eyeR * 0.42,
+            Paint()..color = const Color(0xFFFFCC00));
+      }
     }
   }
 
