@@ -60,7 +60,9 @@ class _CorridorViewState extends State<CorridorView>
   bool _wipingOut = false;
 
   final List<_SlashEffect> _slashEffects = [];
-  double _flashOpacity = 0;
+  final List<_InkRing> _inkRings = [];
+  double _flashOpacity = 0; // 1→0: >0.5 = red phase, ≤0.5 = paper phase
+  double _shakeAmt = 0;
   int _killedCount = 0;
 
   Size _screen = Size.zero;
