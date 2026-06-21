@@ -947,18 +947,29 @@ class _SlashEffect {
     required this.angle,
     required this.color,
     required this.particles,
+    this.halfLen = 120.0,
   });
   final Offset screenPos;
   final double angle;
   final Color color;
   final List<_Particle> particles;
+  final double halfLen;
   double life = 1.0;
 }
 
 class _Particle {
-  _Particle({required this.vel, required this.color});
+  _Particle({required this.vel, required this.color, this.size = 1.0});
   Offset vel;
   final Color color;
+  final double size;
   Offset pos = Offset.zero;
+  double life = 1.0;
+}
+
+class _InkRing {
+  _InkRing({required this.pos, required this.color});
+  final Offset pos;
+  final Color color;
+  double radius = 4.0;
   double life = 1.0;
 }
