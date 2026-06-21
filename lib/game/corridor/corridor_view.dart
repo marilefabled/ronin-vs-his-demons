@@ -224,9 +224,16 @@ class _CorridorViewState extends State<CorridorView>
   void _autoSlay(_DemonData d) {
     d.dead = true;
     _killedCount++;
-    // Slash at screen center (that's where the demon is when you walk into it)
-    _addSlash(Offset(_screen.width / 2, _screen.height * 0.52), hit: true);
-    _flashOpacity = 0.45;
+    final center = Offset(_screen.width / 2, _screen.height * 0.50);
+    // Fan of 3 slashes
+    for (int i = 0; i < 3; i++) {
+      _addSlash(center, hit: true, angleOffset: (i - 1) * 0.38);
+    }
+    // Two expanding ink rings: dark then red
+    _inkRings.add(_InkRing(pos: center, color: const Color(0xFF1A1612)));
+    _inkRings.add(_InkRing(pos: center, color: const Color(0xFFE5392B)));
+    _shakeAmt = 16.0;
+    _flashOpacity = 1.0; // red→paper sequence handled in painter
     widget.sfx.play(Sfx.slash);
     widget.voice.playCombo(_killedCount);
   }
